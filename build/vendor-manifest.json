@@ -1,0 +1,67 @@
+{
+  "_comment": [
+    "vendor 二进制来源清单（方案 P0「固化许可与来源证据」）。",
+    "每条记录：文件、作用、版本、来源、构建参数、SHA-256、许可、对应源码。",
+    "来源/构建参数标注 unverified 的条目：已记录『未知』，不得反推为 LGPL。",
+    "改动任何 vendor 二进制必须同步更新本清单与哈希，否则 build 失败。"
+  ],
+  "generatedAt": "2026-12-13",
+  "entries": [
+    {
+      "file": "vendor/mpv/libmpv-2.dll",
+      "role": "libmpv 渲染内核（hx-render 与 mpv-core.py 共同链接/加载）",
+      "version": "mpv v0.42.0-38-gbcde6b93c",
+      "source": "unverified：本地归档 vendor/mpv-dev.7z（2026-11-12 获取），文件名符合 shinchiro/mpv-winbuild 发布命名，未经上游核对",
+      "commit": "bcde6b93c（版本串内嵌）",
+      "buildArgs": "unverified；二进制内嵌功能列表含 gpl、dvda、dvdnav → 按 GPL 启用构建处理",
+      "license": "GPLv2+（依内嵌 gpl 功能标识判定；client API 头为 ISC）",
+      "licenseRef": "build/THIRD-PARTY-NOTICES.txt",
+      "sha256": "88504EE5560942A955405E99DFB5971368E4CF851321F36565BF2A667271DB1B",
+      "size": 121789952
+    },
+    {
+      "file": "vendor/mpv-full/mpv.exe",
+      "role": "独立 mpv：录制（stream-record）、时长探测、ASR 音频抽取、HX_LEGACY",
+      "version": "mpv v0.42.0-38-gbcde6b93c",
+      "source": "unverified：本地归档 vendor/mpv-full.7z（2026-11-12 获取），同上",
+      "commit": "bcde6b93c（版本串内嵌）",
+      "buildArgs": "unverified；内嵌功能列表含 gpl、dvda、dvdnav → 按 GPL 启用构建处理",
+      "license": "GPLv2+（依内嵌 gpl 功能标识判定）",
+      "licenseRef": "build/THIRD-PARTY-NOTICES.txt",
+      "sha256": "3EA89FE7A4284B25DFF3C72E1BDE83E27324C90CFC4A074FE679293D19EE7C85",
+      "size": 121794560
+    },
+    {
+      "file": "vendor/mpv/libmpv.dll.a",
+      "role": "libmpv 导入库（仅构建期链接 hx-render，不随包分发）",
+      "version": "与 libmpv-2.dll 同批",
+      "source": "unverified：同 mpv-dev.7z",
+      "license": "同 libmpv",
+      "sha256": "BEF1B89F534BC86B33135E1F04FA2D5064B9D48B5DE8BC9866665BBF43DEF793",
+      "size": 53308,
+      "notDistributed": true
+    },
+    {
+      "file": "vendor/rust-render/hx-render.exe",
+      "role": "自研 Rust 渲染侧车（D3D11 硬解 + 软件回退）",
+      "version": "随项目版本构建",
+      "source": "本项目 native/hx-render 源码编译（build/build-render.mjs，记录在 vendor/rust-render/build-info.json）",
+      "buildArgs": "release --locked；链接 vendor/mpv/libmpv.dll.a",
+      "license": "本项目自有",
+      "selfBuilt": true
+    },
+    {
+      "file": "vendor/python-embed",
+      "role": "嵌入式 Python 3.12 运行时（mpv-core.py 回退后端 + 智能字幕工具）",
+      "version": "3.12（python312.dll 版本串可查）",
+      "source": "prepare-python.mjs 从本机 Python 3.12 安装目录散拷生成，不可复现（方案已知项）",
+      "license": "PSF License Agreement；numpy 等第三方包各自许可见其 LICENSE",
+      "licenseRef": "build/THIRD-PARTY-NOTICES.txt",
+      "dirHashNote": "目录含 1000+ 文件，逐个哈希见 dist 构建产物；本清单仅约束核心 dll/exe",
+      "coreFiles": [
+        { "file": "vendor/python-embed/python.exe", "sha256": "4D6F5F81A4BCA11191C4C7C6B43632694D0A4CE74E068619D8FDC161D469859A" },
+        { "file": "vendor/python-embed/python312.dll", "sha256": "9A0E3435AAA680D868150F87AB3E388AD2EEBC22F87E036155C7B4EDA8CD2120" }
+      ]
+    }
+  ]
+}

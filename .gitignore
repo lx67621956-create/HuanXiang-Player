@@ -1,0 +1,39 @@
+# Dependencies & build output
+/node_modules/
+/dist/
+/dist-cand/
+/dist.prev/
+/release/
+/release-cand/
+/release.prev/
+/幻响影音-安装包*.exe
+/幻响影音-安装包*.locked
+*.log
+
+# Vendor binaries (obtain locally, see README "获取依赖二进制")
+/vendor/
+
+# Rust / Cargo outputs
+/native/hx-render/target/
+/spikes/shared-texture/native/target/
+/tauri/
+
+# Python bytecode caches
+**/__pycache__/
+*.pyc
+
+# Internal working notes (not part of public source)
+/docs/
+/测试体系-v14.md
+/路线图-v14迁移.md
+/验收报告.md
+
+# Test directory: keep only the automated release smoke suite and its fixture
+/test/*
+!/test/release-smoke.mjs
+!/test/soak.mjs
+!/test/fixtures/
+!/test/fixtures/**
+
+# One-off asset pipeline needing the original local raw logo (not published)
+/build/make-logo.py

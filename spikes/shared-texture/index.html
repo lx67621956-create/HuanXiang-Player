@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>sharedTexture spike</title>
+<style>
+  body{margin:0;background:#111;color:#ddd;font:13px/1.6 Consolas,monospace;padding:12px}
+  canvas{width:640px;height:360px;border:1px solid #333;image-rendering:pixelated}
+  #result{margin-top:8px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<canvas id="c" width="640" height="360"></canvas>
+<div id="result">waiting…</div>
+<script>
+const { ipcRenderer, sharedTexture } = require('electron');
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const out = document.getElementById('result');
+
+const EXPECTED = [
+  [255, 255, 255], // white
+  [255, 255, 0],   // yellow
+  [0, 255, 255],   // cyan
+  [0, 255, 0],     // green
+  [255, 0, 255],   // magenta
+  [255, 0, 0],     // red
+  [0, 0, 255],     // blue
+  [0, 0, 0],       // black
+];
+
+sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }) => {
+  try {
+    const vf = importedSharedTexture.getVideoFrame();
+    out.textContent = 'frame ' + vf.codedWidth + 'x' + vf.codedHeight +
+      ' display ' + vf.displayWidth + 'x' + vf.displayHeight + ' fmt=' + vf.format;
+    canvas.width = vf.displayWidth || vf.codedWidth;
+    canvas.height = vf.displayHeight || vf.codedHeight;
+    ctx.drawImage(vf, 0, 0, canvas.width, canvas.height);
+    vf.close();
+
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const samples = [];
+    const errors = [];
+    for (let i = 0; i < 8; i++) {
+      const x = Math.floor((i + 0.5) * canvas.width / 8);
+      const y = Math.floor(canvas.height / 2);
+      const o = (y * canvas.width + x) * 4;
+      const s = [data[o], data[o + 1], data[o + 2], data[o + 3]];
+      samples.push(s);
+      const e = EXPECTED[i];
+      const d = Math.abs(s[0] - e[0]) + Math.abs(s[1] - e[1]) + Math.abs(s[2] - e[2]);
+      if (d > 30) errors.push({ i, got: s, want: e });
+    }
+    out.textContent = (errors.length === 0 ? 'PASS' : 'FAIL') +
+      '\nsamples: ' + JSON.stringify(samples) +
+      (errors.length ? '\nerrors: ' + JSON.stringify(errors) : '');
+    importedSharedTexture.release();
+    ipcRenderer.send('spike-result', { ok: errors.length === 0, samples, errors });
+  } catch (e) {
+    out.textContent = 'receiver error: ' + e.message;
+    ipcRenderer.send('spike-result', { ok: false, error: e.message });
+  }
+});
+
+ipcRenderer.send('spike-ready');
+</script>
+</body>
+</html>

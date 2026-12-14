@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' file: blob: data:; font-src 'self'; connect-src 'self' https: http:; frame-src https: http: file:; child-src https: http: file:; object-src 'none'; base-uri 'none'">
+<title>幻响影音</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="extras.css">
+</head>
+<body>
+
+<!-- 视频渲染区：canvas 由 libmpv 渲染服务供帧（v14 架构） -->
+<div id="stage">
+  <canvas id="videoCanvas"></canvas>
+  <!-- 音频可视化（原创 Canvas 绘制，仅在音频文件时显示） -->
+  <canvas id="vizCanvas" aria-hidden="true"></canvas>
+  <div id="vizBadge">
+    <span class="viz-label" id="vizStyleLabel">频谱条</span>
+    <span class="viz-title" id="vizTitle"></span>
+  </div>
+  <!-- 空闲态：台标 + 引导。有内容播放时整体隐藏 -->
+  <div id="dropzone">
+    <div class="dz-inner">
+
+      <!-- 台标（默认 CSS 绘制；若存在 logo.png 则自动替换） -->
+      <div class="dz-logo" id="dzLogo">
+        <img id="brandImg" class="brand-img" alt="" hidden>
+        <div class="brand-mark" id="brandMark">
+          <span class="bm-the">THE</span>
+          <span class="bm-num">25</span>
+          <span class="bm-hour">HOUR</span>
+        </div>
+      </div>
+
+      <div class="dz-name">幻响影音</div>
+      <div class="dz-title">把视频、音频或字幕拖到这里</div>
+      <div class="dz-sub">也可以直接打开本地文件</div>
+      <button class="dz-open" id="dzOpen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        打开文件
+        <kbd>Ctrl O</kbd>
+      </button>
+      <div class="dz-formats">MP4 · MKV · AV1 · H.266 · HEVC · FLAC · APE · 全格式</div>
+    </div>
+  </div>
+</div>
+
+<!-- 窗口拖拽热区（覆盖顶栏区域，按住可移动窗口；z-index 低于顶栏，按钮仍可点）-->
+<div id="dragHotzone" title="按住拖动窗口；双击最大化"></div>
+
+<!-- 顶部信息条 -->
+<header id="topbar" class="fade">
+  <div class="brand"><span class="logo-mark" aria-hidden="true"></span>幻响影音</div>
+
+  <!-- 导航条：本地播放 / 媒体库 / 追剧资源 -->
+  <nav id="nav" role="tablist">
+    <button class="navbtn active" data-view="player" role="tab">播放</button>
+    <button class="navbtn" data-view="library" role="tab">媒体库</button>
+    <button class="navbtn" data-view="zhuiju" role="tab">追剧资源</button>
+  </nav>
+
+  <div class="top-right">
+    <div class="meta" id="meta"></div>
+    <button class="topicon" id="btnSettings" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.37.48.65.88.74H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.26z"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- 媒体库视图 -->
+<section id="libraryView" class="viewpage">
+  <div class="lib-head">
+    <div class="lib-title">媒体库</div>
+    <div class="lib-sub">最近播放与观看进度</div>
+    <div class="lib-tools">
+      <input id="libSearch" type="search" placeholder="搜索文件名…" spellcheck="false">
+      <button class="zj-filter" id="libFilterUnfinished" title="只看未看完">未看完</button>
+      <button class="zj-filter danger" id="libClear" title="清空历史">清空</button>
+    </div>
+  </div>
+  <div class="lib-grid" id="libGrid"></div>
+  <div class="zj-empty" id="libEmpty" hidden>还没有观看记录，播放过的文件会出现在这里</div>
+</section>
+
+<!-- 追剧资源视图 -->
+<section id="zhuijuView" class="viewpage">
+  <div class="zj-head">
+    <div class="zj-title">在线影视</div>
+    <div class="zj-sub">
+      点卡片用浏览器打开站点，直接搜索想看的剧
+      <span class="zj-src">数据：<a href="https://github.com/laoma528/awesome-zhuiju-free" class="ext" id="zjRepo">awesome-zhuiju-free</a> · CC BY 4.0</span>
+    </div>
+    <div class="zj-tools">
+      <input id="zjSearch" type="search" placeholder="搜索站点名称、标签…" spellcheck="false">
+      <select id="zjCat"></select>
+      <button class="zj-filter" id="zjFavFilter" title="只看收藏">收藏</button>
+      <button class="zj-filter" id="zjRecentFilter" title="最近打开">最近</button>
+    </div>
+  </div>
+  <div class="zj-grid" id="zjGrid"></div>
+  <div class="zj-empty" id="zjEmpty" hidden>没有匹配的资源</div>
+</section>
+
+<!-- 录制文件面板 -->
+<div class="modal-wrap" id="recWrap">
+  <div class="modal av-modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">录制文件</div>
+        <div class="modal-sub">最近的录屏 · 点击播放</div>
+      </div>
+      <button class="modal-x" data-close="recWrap">×</button>
+    </div>
+    <div class="av-list" id="recList" style="max-height:56vh;overflow-y:auto"></div>
+    <div class="modal-sub" id="recEmpty" style="text-align:center;padding:36px 0;display:none">
+      还没有录制文件。按 Ctrl+R 开始录制。
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="abtn" id="recOpenDir">打开录制文件夹</button>
+    </div>
+
+    <!-- 录制设置 -->
+    <div class="rec-settings">
+      <div class="rec-set-row">
+        <label>保存位置</label>
+        <div class="rec-set-val" id="recDirLabel">默认（视频同目录）</div>
+        <button class="abtn sm" id="recPickDir">选择</button>
+        <button class="abtn sm" id="recResetDir">默认</button>
+      </div>
+      <div class="rec-set-row">
+        <label>容器格式</label>
+        <select id="recFormat" class="rec-set-select">
+          <option value="mkv">MKV（推荐）</option>
+          <option value="ts">TS</option>
+        </select>
+      </div>
+      <div class="rec-set-row">
+        <label>时长上限</label>
+        <select id="recMaxHours" class="rec-set-select">
+          <option value="0.5">30 分钟</option>
+          <option value="1">1 小时</option>
+          <option value="2">2 小时</option>
+          <option value="4">4 小时</option>
+          <option value="8">8 小时</option>
+        </select>
+      </div>
+
+      <div class="rec-set-row" style="margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.06)">
+        <label>截图形式</label>
+        <select id="shotFormat" class="rec-set-select">
+          <option value="png">PNG（无损）</option>
+          <option value="jpg">JPG（小体积）</option>
+        </select>
+      </div>
+      <div class="rec-set-row">
+        <label>截图位置</label>
+        <div class="rec-set-val" id="shotDirLabel">默认（视频同目录）</div>
+        <button class="abtn sm" id="shotPickDir">选择</button>
+        <button class="abtn sm" id="shotResetDir">默认</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-wrap" id="avWrap">
+  <div class="modal av-modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">画面 · 音效与轨道</div>
+        <div class="modal-sub">调色 · 比例 · 均衡器 · 音轨 · 字幕</div>
+      </div>
+      <button class="modal-x" data-close="avWrap">×</button>
+    </div>
+
+    <div class="av-tabs">
+      <button class="av-tab on" data-tab="color">画面</button>
+      <button class="av-tab" data-tab="ratio">比例</button>
+      <button class="av-tab" data-tab="fx">音效</button>
+      <button class="av-tab" data-tab="audio">音轨</button>
+      <button class="av-tab" data-tab="sub">字幕</button>
+    </div>
+
+    <!-- 调色 -->
+    <div class="av-pane on" data-pane="color">
+      <div class="av-slider" data-prop="brightness">
+        <label>亮度</label>
+        <input type="range" min="-100" max="100" value="0">
+        <span class="av-val">0</span>
+      </div>
+      <div class="av-slider" data-prop="contrast">
+        <label>对比度</label>
+        <input type="range" min="-100" max="100" value="0">
+        <span class="av-val">0</span>
+      </div>
+      <div class="av-slider" data-prop="saturation">
+        <label>饱和度</label>
+        <input type="range" min="-100" max="100" value="0">
+        <span class="av-val">0</span>
+      </div>
+      <div class="av-slider" data-prop="gamma">
+        <label>伽马</label>
+        <input type="range" min="-100" max="100" value="0">
+        <span class="av-val">0</span>
+      </div>
+      <div class="av-slider" data-prop="hue">
+        <label>色相</label>
+        <input type="range" min="-100" max="100" value="0">
+        <span class="av-val">0</span>
+      </div>
+      <label class="av-switch">
+        <input type="checkbox" id="avDeband">
+        <span>去色带（deband）</span>
+      </label>
+      <div class="eq-row" style="margin-top:0">
+        <label>渲染质量</label>
+        <select id="avRenderQuality" class="rec-set-select">
+          <option value="720">720p · 省电</option>
+          <option value="1080">1080p · 推荐</option>
+        </select>
+      </div>
+      <button class="av-reset" id="avReset">恢复默认</button>
+    </div>
+
+    <!-- 比例 -->
+    <div class="av-pane" data-pane="ratio">
+      <div class="av-grid" id="avRatio">
+        <button class="av-chip" data-aspect="no">原始</button>
+        <button class="av-chip" data-aspect="16:9">16:9</button>
+        <button class="av-chip" data-aspect="4:3">4:3</button>
+        <button class="av-chip" data-aspect="21:9">21:9</button>
+        <button class="av-chip" data-aspect="1:1">1:1</button>
+        <button class="av-chip" data-aspect="9:16">9:16 竖屏</button>
+      </div>
+      <div class="av-label">旋转</div>
+      <div class="av-grid" id="avRotate">
+        <button class="av-chip on" data-rotate="0">0°</button>
+        <button class="av-chip" data-rotate="90">90°</button>
+        <button class="av-chip" data-rotate="180">180°</button>
+        <button class="av-chip" data-rotate="270">270°</button>
+      </div>
+    </div>
+
+    <!-- 音效 -->
+    <div class="av-pane" data-pane="fx">
+      <div class="eq-head">
+        <span>均衡器</span>
+        <span class="eq-note">10 段 · 实时生效</span>
+      </div>
+      <div class="eq-presets" id="eqPresets">
+        <button class="av-chip on" data-eq-preset="flat">平坦</button>
+        <button class="av-chip" data-eq-preset="bass">低音</button>
+        <button class="av-chip" data-eq-preset="vocal">人声</button>
+        <button class="av-chip" data-eq-preset="rock">摇滚</button>
+        <button class="av-chip" data-eq-preset="pop">流行</button>
+        <button class="av-chip" data-eq-preset="classical">古典</button>
+      </div>
+      <div class="eq-bands" id="eqBands">
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="31"><span>31</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="62"><span>62</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="125"><span>125</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="250"><span>250</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="500"><span>500</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="1k"><span>1k</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="2k"><span>2k</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="4k"><span>4k</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="8k"><span>8k</span></label>
+        <label class="eq-band"><b class="eq-val">0</b><input type="range" min="-12" max="12" step="1" value="0" data-band="16k"><span>16k</span></label>
+      </div>
+
+      <div class="eq-row">
+        <label>音频延迟</label>
+        <button class="av-chip eq-step" data-ad="-0.5">−0.5</button>
+        <button class="av-chip eq-step" data-ad="-0.1">−0.1</button>
+        <b id="eqAudioDelay">0.0s</b>
+        <button class="av-chip eq-step" data-ad="0.1">+0.1</button>
+        <button class="av-chip eq-step" data-ad="0.5">+0.5</button>
+        <button class="av-chip" id="eqAudioDelayReset">归零</button>
+      </div>
+
+      <div class="eq-row">
+        <label>音量归一化</label>
+        <select id="eqReplaygain" class="rec-set-select">
+          <option value="no">关闭</option>
+          <option value="track">按曲目 (ReplayGain)</option>
+          <option value="album">按专辑</option>
+        </select>
+      </div>
+
+      <div class="eq-row">
+        <label>输出设备</label>
+        <select id="eqAudioDevice" class="rec-set-select"></select>
+      </div>
+
+      <button class="av-reset" id="eqReset">恢复默认音效</button>
+    </div>
+
+    <!-- 音轨 -->
+    <div class="av-pane" data-pane="audio">
+      <div class="av-list" id="avAudioList"></div>
+    </div>
+
+    <!-- 字幕 -->
+    <div class="av-pane" data-pane="sub">
+      <div class="sub-delay-row">
+        <span>字幕延迟</span>
+        <button class="av-chip eq-step" data-subdelay="-0.5">−0.5</button>
+        <button class="av-chip eq-step" data-subdelay="-0.1">−0.1</button>
+        <b id="subDelayVal">0.0s</b>
+        <button class="av-chip eq-step" data-subdelay="0.1">+0.1</button>
+        <button class="av-chip eq-step" data-subdelay="0.5">+0.5</button>
+        <button class="av-chip" id="subDelayReset">归零</button>
+      </div>
+      <div class="av-list" id="avSubList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 内置浏览器（追剧资源直连播放） -->
+<div id="zjBrowser" class="zj-browser">
+  <div class="zjb-bar">
+    <button class="zjb-btn" id="zjbBack" title="后退">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <button class="zjb-btn" id="zjbReload" title="刷新">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.4"/><path d="M20 4v7h-7"/></svg>
+    </button>
+    <div class="zjb-url" id="zjbUrl">about:blank</div>
+    <button class="zjb-btn zjb-watch" id="zjbWatch" title="用播放器播放当前检测到的视频">播放器打开</button>
+    <button class="zjb-btn zjb-close" id="zjbClose" title="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <webview id="zjWeb" class="zjb-view" src="about:blank"></webview>
+</div>
+
+<footer id="controls" class="fade">
+  <div class="progress-wrap">
+    <div class="progress" id="progress" tabindex="0" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 / 0:00">
+      <div class="buffered" id="buffered"></div>
+      <div class="played" id="played"><div class="knob"></div></div>
+    </div>
+    <div class="times">
+      <span id="tNow">0:00</span>
+      <span class="tsep">/</span>
+      <span id="tDur">0:00</span>
+    </div>
+  </div>
+
+  <div class="btnrow">
+    <!-- 左侧：打开 + 音量 -->
+    <div class="left">
+      <button class="btn" id="btnOpen" title="打开 (Ctrl+O)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </button>
+      <div class="volgrp">
+        <button class="btn" id="btnMute" title="静音 (M)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 6a9 9 0 0 1 0 12"/></svg>
+        </button>
+        <input type="range" id="vol" min="0" max="100" value="100" class="vslider" aria-label="音量">
+      </div>
+    </div>
+
+    <!-- 中间：播放控制 -->
+    <div class="center">
+      <button class="btn" id="btnPrev" title="上一个 (Ctrl+←)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.5 19.5 9 12l9.5-7.5z" fill="currentColor" stroke="none"/><rect x="5" y="4.5" width="2.4" height="15" rx="1.2" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="btn" id="btnBack" title="后退 10s (←)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 12a8.8 8.8 0 1 0 2.9-6.5"/><path d="M3 4.5V10h5.5"/></svg>
+      </button>
+      <button class="btn main" id="btnPlay" title="播放/暂停 (空格)">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8.2 5.4v13.2c0 .6.6 1 1.1.7l10.2-6.6c.5-.3.5-1 0-1.3L9.3 4.7c-.5-.3-1.1.1-1.1.7z" fill="currentColor"/></svg>
+      </button>
+      <button class="btn" id="btnStop" title="停止 (S)">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="2" fill="currentColor"/></svg>
+      </button>
+      <button class="btn" id="btnFwd" title="前进 10s (→)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 12a8.8 8.8 0 1 1-2.9-6.5"/><path d="M21 4.5V10h-5.5"/></svg>
+      </button>
+      <button class="btn" id="btnNext" title="下一个 (Ctrl+→)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 19.5 15 12 5.5 4.5z" fill="currentColor" stroke="none"/><rect x="16.6" y="4.5" width="2.4" height="15" rx="1.2" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </div>
+
+    <!-- 右侧：功能按钮 -->
+    <div class="right">
+      <button class="btn" id="btnSpeed" title="倍速 ([ / ])">1.0×</button>
+      <button class="btn" id="btnViz" title="可视效果 (Y)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 14v-4M9 17V7M13 15V9M17 18V6M21 13v-2"/></svg>
+      </button>
+      <button class="btn" id="btnShot" title="截图 (Ctrl+S)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h2.6l1.6-2h7.6l1.6 2H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.3" r="3.2"/></svg>
+      </button>
+      <button class="btn recbtn" id="btnRec" title="录制 (Ctrl+R)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.2"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="btn" id="btnAI" title="智能字幕 (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.7 4.6 4.6 1.7-4.6 1.7L12 16.1l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M18.6 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/></svg>
+      </button>
+      <button class="btn" id="btnPlaylist" title="播放列表 (P)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="btn" id="btnStats" title="播放信息 (I)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h3.6l2.6-6.5 4 13 2.4-6.5H21"/></svg>
+      </button>
+      <button class="btn" id="btnHelp" title="快捷键 (?)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.6 2.6 0 1 1 3.6 2.3c-.7.4-1.2.9-1.2 1.8"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="btn" id="btnAbout" title="关于">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="btn" id="btnFull" title="全屏 (F / 回车)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+      </button>
+      <button class="btn morebtn ov-hide" id="btnMore" title="更多功能" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="moreMenu" class="more-menu" role="menu" aria-label="更多功能"></div>
+</footer>
+
+<!-- 播放列表侧栏 -->
+<aside id="plSide" class="side-panel">
+  <div class="side-head">
+    <span>播放列表 <b id="plCount">0</b></span>
+    <div class="side-tools">
+      <button class="mini" id="plAdd" title="添加文件">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button class="mini" id="plClear" title="清空">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>
+      </button>
+      <button class="mini" id="plClose" title="关闭 (P)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="pl-list" id="plList"></div>
+  <div class="pl-foot">
+    <button class="mini wide" id="plRepeat" title="循环模式">不循环</button>
+    <button class="mini wide" id="plShuffle" title="随机播放">顺序</button>
+    <button class="mini wide" id="plSort" title="排序">排序</button>
+  </div>
+  <!-- 多选操作栏 -->
+  <div class="pl-selbar" id="plSelBar">
+    <span class="psb-count">已选 0 项</span>
+    <button class="mini wide danger" id="plSelDel">移除</button>
+    <button class="mini wide" id="plSelCancel">取消</button>
+  </div>
+</aside>
+
+<!-- 拖放提示（全屏覆盖）-->
+<div id="dropHint" class="drop-hint">
+  <div class="dh-inner">松开即可播放</div>
+</div>
+
+<!-- 录制指示器 -->
+<div id="recBadge" class="rec-badge">
+  <span class="rec-dot"></span>
+  <span class="rec-txt">录制中</span>
+  <span class="rec-time" id="recTime">00:00</span>
+</div>
+
+<!-- 记忆播放位置提示卡片 -->
+<div id="resumeCard" class="resume-card">
+  <div class="rc-head">
+    <span class="rc-ico">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+    </span>
+    <div class="rc-body">
+      <div class="rc-title">继续上次播放？</div>
+      <div class="rc-info" id="rcInfo">上次看到 21:27</div>
+    </div>
+  </div>
+  <div class="rc-actions">
+    <button class="rc-btn primary" id="rcResume">继续播放</button>
+    <button class="rc-btn" id="rcRestart">从头开始</button>
+    <button class="rc-btn ghost" id="rcDismiss" title="关闭">×</button>
+  </div>
+</div>
+
+<!-- 画面右键菜单 -->
+<div id="videoMenu" class="ctx-menu video-menu"></div>
+
+<!-- 任务进度 -->
+<div id="taskBar" class="task-bar" role="status" aria-live="polite">
+  <button id="taskCancel" title="取消">取消</button>
+  <span class="task-ico">◌</span>
+  <span class="task-txt" id="taskTxt">处理中…</span>
+  <span class="task-pct" id="taskPct"></span>
+</div>
+
+<!-- 播放信息面板 -->
+<aside id="panel">
+  <div class="panel-head">
+    <span>播放信息</span>
+    <button id="panelClose">×</button>
+  </div>
+  <div class="panel-body" id="panelBody"></div>
+</aside>
+
+<!-- 关于 -->
+<div id="aboutWrap" class="modal-wrap">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="关于幻响影音">
+    <button class="modal-x" id="aboutClose" title="关闭 (Esc)">×</button>
+
+    <div class="about-logo">
+      <img id="aboutImg" class="brand-img" alt="" hidden>
+      <div class="brand-mark" id="aboutMark">
+        <span class="bm-the">THE</span>
+        <span class="bm-num">25</span>
+        <span class="bm-hour">HOUR</span>
+      </div>
+    </div>
+
+    <h2 class="about-title">幻响影音</h2>
+    <p class="about-ver" id="aboutVer">HuanXiang Player</p>
+
+    <p class="about-desc">
+      高性能本地播放器。内核为 mpv + FFmpeg 最新构建，
+      支持 AV1 / H.266 / HEVC / 全格式音频与字幕。
+    </p>
+
+    <div class="about-sep"></div>
+
+    <div class="about-links">
+      <a class="link-btn yt" id="linkYT" href="#" data-url="https://www.youtube.com/@menmenAI">
+        <span class="lk-ico">▶</span>
+        <span class="lk-txt">
+          <b>YouTube</b>
+          <i>@menmenAI</i>
+        </span>
+        <span class="lk-arrow">↗</span>
+      </a>
+      <a class="link-btn bl" id="linkBL" href="#" data-url="https://space.bilibili.com/34234499">
+        <span class="lk-ico">◐</span>
+        <span class="lk-txt">
+          <b>哔哩哔哩</b>
+          <i>space.bilibili.com/34234499</i>
+        </span>
+        <span class="lk-arrow">↗</span>
+      </a>
+    </div>
+
+    <p class="about-tip">点击将在浏览器中打开</p>
+
+    <div class="about-sep"></div>
+
+    <div class="update-box">
+      <div class="update-row">
+        <span class="update-status" id="updateStatus">检查更新状态…</span>
+        <button class="abtn sm" id="updateCheckBtn">检查更新</button>
+      </div>
+      <div class="update-bar" id="updateBar" hidden><i id="updateBarFill"></i></div>
+      <div class="update-actions">
+        <button class="abtn sm primary" id="updateDownloadBtn" hidden>下载更新</button>
+        <button class="abtn sm primary" id="updateInstallBtn" hidden>重启并安装</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 智能字幕 -->
+<div id="aiWrap" class="modal-wrap">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-label="智能字幕">
+    <button class="modal-x" id="aiClose" title="关闭 (Esc)">×</button>
+    <h2 class="about-title" style="text-align:left;margin-bottom:2px">智能字幕</h2>
+    <p class="about-ver" style="text-align:left">翻译 / 语音识别 · 使用你自己的 API Key</p>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="tools">字幕工具</button>
+      <button class="tab" data-tab="style">字幕样式</button>
+      <button class="tab" data-tab="api">接口设置</button>
+    </div>
+
+    <!-- 字幕工具 -->
+    <div class="tabpane" id="pane-tools">
+      <div class="filerow">
+        <span class="lbl">当前字幕</span>
+        <span class="filenm" id="subFile">未选择</span>
+      </div>
+      <div class="btnrow2">
+        <button class="abtn" id="btnSubAuto">自动查找</button>
+        <button class="abtn" id="btnSubPick">选择文件…</button>
+        <button class="abtn" id="btnSubLoad">加载到播放器</button>
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="btnrow2">
+        <button class="abtn primary" id="btnTranslate">翻译字幕</button>
+        <button class="abtn" id="btnTranscribe">语音识别生成字幕</button>
+      </div>
+      <p class="hint">
+        翻译：把字幕翻译成目标语言，生成「双语」字幕并自动加载。<br>
+        语音识别：从视频里抽取音频，交给接口转写成字幕（长视频会自动分段）。
+      </p>
+
+      <div class="sep"></div>
+      <div class="sublocal-head">
+        <span>本地字幕</span>
+        <button class="abtn sm" id="btnSubRefresh">刷新</button>
+      </div>
+      <div class="av-list" id="subLocalList"></div>
+      <div class="sublocal-empty" id="subLocalEmpty" style="display:none">
+        当前文件附近没有字幕
+      </div>
+    </div>
+
+    <!-- 字幕样式 -->
+    <div class="tabpane" id="pane-style" hidden>
+      <label class="field">
+        <span>字号 <b id="stSizeVal">55</b></span>
+        <input id="stFontSize" type="range" min="20" max="120" value="55" class="range">
+      </label>
+      <div class="field2">
+        <label class="field">
+          <span>文字颜色</span>
+          <input id="stColor" type="color" value="#ffffff" class="colorin">
+        </label>
+        <label class="field">
+          <span>描边颜色</span>
+          <input id="stBorderColor" type="color" value="#000000" class="colorin">
+        </label>
+      </div>
+      <label class="field">
+        <span>描边粗细 <b id="stBorderVal">3</b></span>
+        <input id="stBorderSize" type="range" min="0" max="8" step="0.5" value="3" class="range">
+      </label>
+      <label class="field">
+        <span>距底部距离 <b id="stMarginVal">24</b></span>
+        <input id="stMarginY" type="range" min="0" max="200" value="24" class="range">
+      </label>
+      <label class="field chk">
+        <input id="stBold" type="checkbox">
+        <span>加粗</span>
+      </label>
+      <label class="field chk">
+        <input id="stAssOverride" type="checkbox">
+        <span>强制覆盖 ASS/SSA 字幕样式</span>
+      </label>
+
+      <div class="sub-preview" id="subPreview">
+        <div class="sp-text" id="spText">字幕样式预览 · Subtitle Preview</div>
+      </div>
+
+      <div class="btnrow2">
+        <button class="abtn primary" id="btnApplyStyle">应用</button>
+        <button class="abtn" id="btnResetStyle">恢复默认</button>
+      </div>
+      <p class="hint">
+        样式会立即应用到当前播放，并记住供下次使用。<br>
+        注意：外挂 ASS/SSA 字幕自带样式，勾选 mpv 的 <code>sub-ass-override</code> 才能覆盖。
+      </p>
+    </div>
+
+    <!-- 接口设置 -->
+    <div class="tabpane" id="pane-api" hidden>
+      <label class="field">
+        <span>接口地址 (OpenAI 兼容)</span>
+        <input id="cfgBaseURL" type="text" placeholder="https://api.openai.com/v1" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>API Key</span>
+        <input id="cfgApiKey" type="password" placeholder="sk-..." spellcheck="false">
+      </label>
+      <label class="field">
+        <span>翻译模型</span>
+        <input id="cfgModel" type="text" placeholder="gpt-4o-mini" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>语音识别模型</span>
+        <input id="cfgAsrModel" type="text" placeholder="whisper-1" spellcheck="false">
+      </label>
+      <div class="field2">
+        <label class="field">
+          <span>目标语言</span>
+          <input id="cfgLang" type="text" placeholder="简体中文">
+        </label>
+        <label class="field chk">
+          <input id="cfgBilingual" type="checkbox">
+          <span>生成双语字幕</span>
+        </label>
+      </div>
+      <div class="btnrow2">
+        <button class="abtn primary" id="btnSaveCfg">保存</button>
+        <button class="abtn" id="btnResetCfg">恢复默认</button>
+      </div>
+      <p class="hint">
+        密钥只保存在本机（userData/settings.json），不会随程序分发。<br>
+        常见可用地址：OpenAI <code>https://api.openai.com/v1</code>、
+        DeepSeek <code>https://api.deepseek.com/v1</code>、
+        本地 Ollama <code>http://127.0.0.1:11434/v1</code>。
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- 快捷键 -->
+<div id="helpWrap" class="modal-wrap">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-label="快捷键">
+    <button class="modal-x" id="helpClose" title="关闭 (Esc)">×</button>
+    <h2 class="about-title" style="text-align:left;margin-bottom:14px">快捷键</h2>
+    <div class="keys" id="keysList"></div>
+    <p class="hint" style="text-align:left">按 <kbd>?</kbd> 或 <kbd>F1</kbd> 打开本页，<kbd>Esc</kbd> 关闭。</p>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div id="settingsWrap" class="modal-wrap">
+  <div class="modal modal-wide settings-modal" role="dialog" aria-modal="true" aria-label="设置">
+    <button class="modal-x" id="settingsClose" title="关闭 (Esc)">×</button>
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">设置</div>
+        <div class="modal-sub">文件关联 · 选择哪些格式用幻响影音打开</div>
+      </div>
+    </div>
+
+    <div class="assoc-toolbar">
+      <input id="assocSearch" type="search" placeholder="搜索扩展名…" spellcheck="false">
+      <button class="mini wide" id="assocCommon" title="只勾选安装包默认的常用格式">常用</button>
+      <button class="mini wide" id="assocAll">全选</button>
+      <button class="mini wide" id="assocNone">全不选</button>
+    </div>
+
+    <div class="assoc-lock" id="assocLock" hidden>
+      <div>
+        <b>Windows 默认应用仍由系统设置控制</b>
+        <div class="assoc-lock-sub" id="assocLockText"></div>
+      </div>
+      <button class="abtn primary" id="assocFixDefault">去设置默认</button>
+    </div>
+
+    <div id="assocCats" class="assoc-cats">
+      <div class="assoc-loading">正在读取系统文件关联…</div>
+    </div>
+
+    <div class="assoc-actions">
+      <button class="abtn primary" id="assocApply">应用选择</button>
+      <button class="abtn" id="assocOpenDefault">打开 Windows 默认应用</button>
+      <button class="abtn danger" id="assocClear">清除本应用关联</button>
+    </div>
+    <p class="hint" id="assocNote">
+      勾选后会写入当前用户的文件关联。Windows 10/11 对部分系统保护格式仍要求在「默认应用」中确认；
+      取消勾选并应用后，会清除本应用对应的关联。应用后如果资源管理器没有立刻刷新，重新打开文件夹即可。
+    </p>
+    <p class="hint assoc-exe" id="assocExe"></p>
+  </div>
+</div>
+
+<!-- 拖放遮罩 -->
+<div id="drape"></div>
+
+<!-- 错误提示条 -->
+<div id="errorBar" class="error-bar">
+  <span class="eb-ico">⚠</span>
+  <div class="eb-body">
+    <div class="eb-title" id="ebTitle">出错了</div>
+    <div class="eb-msg" id="ebMsg"></div>
+  </div>
+  <div class="eb-actions">
+    <button class="eb-btn" id="ebRetry">重试</button>
+    <button class="eb-btn ghost" id="ebDismiss" title="关闭">×</button>
+  </div>
+</div>
+
+<!-- 瞬时提示：读屏实时播报 -->
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="playlist.js"></script>
+<script src="library.js"></script>
+<script src="zhuiju.js"></script>
+<script src="visualizer.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

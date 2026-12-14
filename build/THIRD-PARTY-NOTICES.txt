@@ -1,0 +1,60 @@
+幻响影音 - 第三方组件许可证声明与版权归属
+==========================================
+
+本产品（幻响影音 / HuanXiang Player）整体以 GPL-3.0-or-later 开源，
+许可证全文见安装目录下的 LICENSE 文件；对应源代码随发布渠道提供。
+由于内置的 mpv 为 GPLv2+ 构建，本产品整体按 GPL 兼容条款分发。
+
+本产品内置下列第三方组件。各组件分别遵循其自身许可证，
+下文只作归属声明与获取方式说明，不构成法律意见。
+
+1) mpv / libmpv / FFmpeg
+   - 用途：媒体解码与播放内核（libmpv-2.dll、mpv.exe）
+   - 许可：mpv 核心默认 GPLv2+（除非该构建以 -Dgpl=false 编译，则为 LGPLv2+），
+     FFmpeg 遵循 LGPLv2.1+ 或 GPL（取决于启用模块）。client API 头文件为 ISC 许可。
+   - 版权：mpv contributors / FFmpeg contributors
+   - 许可证全文：https://www.gnu.org/licenses/gpl-2.0.html
+                 https://www.gnu.org/licenses/lgpl-2.1.html
+   - 源码与构建信息：https://mpv.io/ （mpv 项目主页）
+   - client API 许可段落原文（随附头文件 vendor/mpv/include/mpv/client.h）：
+
+     Copyright (C) 2017 the mpv developers
+     Permission to use, copy, modify, and/or distribute this software for any
+     purpose with or without fee is hereby granted, provided that the above
+     copyright notice and this permission notice appear in all copies.
+     THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+     WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+     MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+     ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+     WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+     Note: the client API is licensed under ISC (see above) to enable
+     other wrappers outside of mpv. But keep in mind that the
+     mpv core is by default still GPLv2+ - unless built with
+     -Dgpl=false, which makes it LGPLv2+.
+
+2) Python 3.12（嵌入式运行时，vendor/python-embed）
+   - 许可：PSF License Agreement（Python Software Foundation）
+   - 许可证全文：https://docs.python.org/3/license.html
+   - 内置 numpy 等包遵循各自随附 LICENSE。
+   - 仅诊断包（node build.mjs --with-python）内置；标准安装包不含 Python 运行时。
+
+3) Electron / Chromium / Node.js
+   - 许可：MIT（Electron）、BSD（Chromium 部分组件）、Node.js 遵循其 LICENSE；
+     详见各项目主页：https://www.electronjs.org/ 、 https://nodejs.org/
+
+4) Rust 渲染侧车 hx-render.exe（自研）
+   - 本项目自有代码，以 GPL-3.0-or-later 随幻响影音一同分发，源码见 native/hx-render/。
+
+5) 追剧导航资源数据（src/data/zhuiju-resources.json）
+   - 来源：https://github.com/laoma528/awesome-zhuiju-free
+   - 许可：CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）
+   - 说明：仅收录第三方站点索引与风险标注；本产品不托管、不代理、不缓存任何第三方内容。
+
+6) Butterchurn / Butterchurn Presets（src/ui/vendor/）
+   - 许可：MIT，许可证文本随附于 src/ui/vendor/ 目录。
+
+说明：mpv 的具体构建参数（是否以 -Dgpl=false 编译）以所分发二进制
+的实际构建为准；若为 GPL 构建，分发方须同样以 GPL 条款提供对应源码。
+本声明文件随安装包置于 resources/licenses/ 目录。
